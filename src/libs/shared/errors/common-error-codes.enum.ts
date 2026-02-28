@@ -1,0 +1,4 @@
+export enum CommonErrorCode {
+  INTERNAL_ERROR = 'INTERNAL_ERROR',
+  RATE_LIMIT_EXCEEDED = 'RATE_LIMIT_EXCEEDED',
+}

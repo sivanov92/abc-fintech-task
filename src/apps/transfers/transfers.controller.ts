@@ -8,7 +8,11 @@ import {
   ParseUUIDPipe,
   Post,
 } from '@nestjs/common';
-import { TransfersService } from '../../libs/transfers/transfers.service';
+import { TransfersService } from '../../libs/transfers/transfers/transfers.service';
+import {
+  CreateTransferInput,
+  TransferResult,
+} from '../../libs/transfers/transfers/transfers.types';
 import { CreateTransferRequest } from './api/requests/create-transfer.request';
 import { CreateTransferResponse } from './api/responses/create-transfer.response';
 import { GetTransferResponse } from './api/responses/get-transfer.response';
@@ -19,14 +23,47 @@ export class TransfersController {
 
   @Post()
   @HttpCode(HttpStatus.ACCEPTED)
-  create(@Body() body: CreateTransferRequest): Promise<CreateTransferResponse> {
-    return this.transfersService.create(body);
+  async create(
+    @Body() body: CreateTransferRequest,
+  ): Promise<CreateTransferResponse> {
+    const input: CreateTransferInput = {
+      senderId: body.sender_id,
+      receiverId: body.receiver_id,
+      amount: body.amount,
+      currency: body.currency,
+      referenceId: body.reference_id,
+    };
+    const result = await this.transfersService.initiateTransfer(input);
+    return this.toCreateResponse(result);
   }
 
   @Get(':id')
-  findOne(
+  async findOne(
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<GetTransferResponse> {
-    return this.transfersService.findOne(id);
+    const result = await this.transfersService.findOne(id);
+    return this.toGetResponse(result);
+  }
+
+  private toCreateResponse(result: TransferResult): CreateTransferResponse {
+    return {
+      transfer_id: result.transferId,
+      status: result.status,
+      created_at: result.createdAt.toISOString(),
+    };
+  }
+
+  private toGetResponse(result: TransferResult): GetTransferResponse {
+    return {
+      transfer_id: result.transferId,
+      status: result.status,
+      sender_id: result.senderId,
+      receiver_id: result.receiverId,
+      amount: result.amount,
+      currency: result.currency,
+      reference_id: result.referenceId,
+      created_at: result.createdAt.toISOString(),
+      updated_at: result.updatedAt.toISOString(),
+    };
   }
 }

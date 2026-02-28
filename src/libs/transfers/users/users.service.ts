@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { UserDocument } from './schemas/user.schema';
+import { UserDocument } from '../schemas/user.schema';
 import { CreateUserData, UsersRepository } from './users.repository';
 
 @Injectable()

@@ -16,14 +16,19 @@ export enum TransferStatus {
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class Transfer {
-  @Prop({ type: String, default: () => randomUUID(), index: true })
-  transfer_id: string;
+  @Prop({
+    type: String,
+    name: 'transfer_id',
+    default: () => randomUUID(),
+    index: true,
+  })
+  transferId: string;
 
-  @Prop({ type: String, required: true })
-  sender_id: string;
+  @Prop({ type: String, name: 'sender_id', required: true })
+  senderId: string;
 
-  @Prop({ type: String, required: true })
-  receiver_id: string;
+  @Prop({ type: String, name: 'receiver_id', required: true })
+  receiverId: string;
 
   @Prop({
     type: MongooseSchema.Types.Double,
@@ -35,8 +40,14 @@ export class Transfer {
   @Prop({ type: String, enum: Currency, required: true })
   currency: Currency;
 
-  @Prop({ type: String, required: true, unique: true, index: true })
-  reference_id: string;
+  @Prop({
+    type: String,
+    name: 'reference_id',
+    required: true,
+    unique: true,
+    index: true,
+  })
+  referenceId: string;
 
   @Prop({ type: String, enum: TransferStatus, default: TransferStatus.PENDING })
   status: TransferStatus;

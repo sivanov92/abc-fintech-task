@@ -12,11 +12,12 @@ const toTwoDecimals = (v: number) => Math.round(v * 100) / 100;
 export class User {
   @Prop({
     type: String,
+    name: 'user_id',
     default: () => randomUUID(),
     index: true,
     unique: true,
   })
-  user_id: string;
+  userId: string;
 
   @Prop({
     type: MongooseSchema.Types.Double,
@@ -30,8 +31,8 @@ export class User {
   @Prop({ type: String, enum: Currency, required: true })
   currency: Currency;
 
-  @Prop({ type: Date, default: null })
-  last_transaction_at: Date | null;
+  @Prop({ type: Date, name: 'last_transaction_at', default: null })
+  lastTransactionAt: Date | null;
 
   // Populated by the `timestamps` schema option — declared here for type visibility
   created_at: Date;

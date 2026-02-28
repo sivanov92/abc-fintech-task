@@ -4,8 +4,8 @@ import {
   Transfer,
   TransferDocument,
   TransferStatus,
-} from './schemas/transfer.schema';
-import { TRANSFER_MODEL } from './transfers.constants';
+} from '../schemas/transfer.schema';
+import { TRANSFER_MODEL } from '../transfers.constants';
 
 export interface CreateTransferData {
   sender_id: string;
@@ -43,9 +43,14 @@ export class TransfersRepository {
   async updateStatus(
     transferId: string,
     status: TransferStatus,
+    session?: ClientSession,
   ): Promise<TransferDocument | null> {
     return this.transferModel
-      .findOneAndUpdate({ transfer_id: transferId }, { status }, { new: true })
+      .findOneAndUpdate(
+        { transfer_id: transferId },
+        { status },
+        { new: true, session },
+      )
       .exec();
   }
 }

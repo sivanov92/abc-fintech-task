@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ClientSession, Model } from 'mongoose';
-import { User, UserDocument } from './schemas/user.schema';
-import { USER_MODEL } from './transfers.constants';
+import { User, UserDocument } from '../schemas/user.schema';
+import { USER_MODEL } from '../transfers.constants';
 
 export interface CreateUserData {
   currency: string;
@@ -25,7 +25,7 @@ export class UsersRepository {
     session?: ClientSession,
   ): Promise<UserDocument | null> {
     return this.userModel
-      .findOne({ user_id: userId }, null, { session })
+      .findOne({ userId }, null, { session })
       .exec();
   }
 
@@ -36,12 +36,12 @@ export class UsersRepository {
   ): Promise<UserDocument | null> {
     return this.userModel
       .findOneAndUpdate(
-        { user_id: userId, balance: { $gte: amount } },
+        { userId },
         {
           $inc: { balance: -amount },
-          $set: { last_transaction_at: new Date() },
+          $set: { lastTransactionAt: new Date() },
         },
-        { new: true, session },
+        { session },
       )
       .exec();
   }
@@ -53,12 +53,12 @@ export class UsersRepository {
   ): Promise<UserDocument | null> {
     return this.userModel
       .findOneAndUpdate(
-        { user_id: userId },
+        { userId },
         {
           $inc: { balance: amount },
-          $set: { last_transaction_at: new Date() },
+          $set: { lastTransactionAt: new Date() },
         },
-        { new: true, session },
+        { session },
       )
       .exec();
   }
