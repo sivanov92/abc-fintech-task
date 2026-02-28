@@ -1,7 +1,13 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, OnModuleInit } from '@nestjs/common';
 import { Connection } from 'mongoose';
 import { MONGOOSE_CONNECTION } from '../../mongodb/mongodb.constants';
-import { TransferDocument, TransferStatus } from '../schemas/transfer.schema';
+import { RabbitmqService } from '../../rabbitmq/rabbitmq.service';
+import { TransferDocument } from '../schemas/transfer.schema';
+import {
+  FUNDS_TRANSFERRED_EXCHANGE,
+  FUNDS_TRANSFERRED_ROUTING_KEY,
+  FundsTransferredEvent,
+} from '../events/funds-transferred.event';
 import { TransfersRepository } from './transfers.repository';
 import { UsersRepository } from '../users/users.repository';
 import { CreateTransferInput, TransferResult } from './transfers.types';
@@ -11,26 +17,46 @@ import { TransferError } from '../errors/transfer.errors';
 import { UserError } from '../errors/user.errors';
 
 @Injectable()
-export class TransfersService {
+export class TransfersService implements OnModuleInit {
   constructor(
     @Inject(MONGOOSE_CONNECTION) private readonly connection: Connection,
     private readonly transfersRepository: TransfersRepository,
     private readonly usersRepository: UsersRepository,
+    private readonly rabbitmqService: RabbitmqService,
   ) {}
 
+  async onModuleInit(): Promise<void> {
+    await this.rabbitmqService.assertExchange(FUNDS_TRANSFERRED_EXCHANGE);
+  }
+
   /**
-   * Orchestrates a transfer end-to-end. Delegates to {@link create} and provides
-   * a catch boundary for future compensating actions (e.g. publishing a failure
-   * event or triggering a webhook).
+   * Orchestrates a transfer end-to-end: commits the debit/credit and publishes
+   * a {@link FundsTransferredEvent}. If publishing fails the monetary transaction
+   * is reversed via {@link revertTransaction} before the error is rethrown.
    */
   async initiateTransfer(input: CreateTransferInput): Promise<TransferResult> {
-    // eslint-disable-next-line no-useless-catch
+    const result = await this.create(input);
+
     try {
-      return await this.create(input);
+      this.rabbitmqService.publish<FundsTransferredEvent>(
+        FUNDS_TRANSFERRED_EXCHANGE,
+        FUNDS_TRANSFERRED_ROUTING_KEY,
+        {
+          transferId: result.transferId,
+          senderId: result.senderId,
+          receiverId: result.receiverId,
+          amount: result.amount,
+          currency: result.currency,
+          referenceId: result.referenceId,
+          occurredAt: new Date().toISOString(),
+        },
+      );
     } catch (error) {
-      // TODO: publish failure event / trigger compensating actions
+      await this.revertTransaction(result.transferId);
       throw error;
     }
+
+    return result;
   }
 
   /**
@@ -138,17 +164,16 @@ export class TransfersService {
   }
 
   /**
-   * Reverses a transfer by running the opposite operations in a single atomic
-   * transaction: credits the sender, debits the receiver, and marks the transfer
-   * as {@link TransferStatus.FAILED}.
+   * Reverses a transfer atomically: credits the sender, debits the receiver,
+   * and deletes the transfer record within a single MongoDB transaction.
    *
    * The receiver debit uses the same `$gte` balance guard as a normal debit, so
    * the reversal will fail if the receiver no longer holds sufficient funds.
    *
-   * @throws {TransferError} If the transfer does not exist or is already in {@link TransferStatus.FAILED} state.
+   * @throws {TransferError} If the transfer does not exist.
    * @throws {UserError} If the receiver has insufficient funds to cover the reversal.
    */
-  private async revertTransaction(transferId: string): Promise<TransferResult> {
+  private async revertTransaction(transferId: string): Promise<void> {
     const transfer =
       await this.transfersRepository.findByTransferId(transferId);
 
@@ -156,12 +181,7 @@ export class TransfersService {
       TransferError.notFound(transferId);
     }
 
-    if (transfer.status === TransferStatus.FAILED) {
-      TransferError.alreadyFailed(transferId);
-    }
-
     const session = await this.connection.startSession();
-    let reverted: TransferDocument | undefined;
 
     try {
       await session.withTransaction(async () => {
@@ -181,43 +201,11 @@ export class TransfersService {
           UserError.insufficientRevertBalance(transfer.receiverId, transferId);
         }
 
-        const updated = await this.transfersRepository.updateStatus(
-          transferId,
-          TransferStatus.FAILED,
-          session,
-        );
-
-        if (!updated) {
-          throw new AppError(
-            CommonErrorCode.INTERNAL_ERROR,
-            `Failed to update status for transfer ${transferId}`,
-          );
-        }
-
-        reverted = updated;
+        await this.transfersRepository.deleteByTransferId(transferId, session);
       });
     } finally {
       await session.endSession();
     }
-
-    if (!reverted) {
-      throw new AppError(
-        CommonErrorCode.INTERNAL_ERROR,
-        'Transfer revert failed',
-      );
-    }
-
-    return {
-      transferId: reverted.transferId,
-      status: reverted.status,
-      senderId: reverted.senderId,
-      receiverId: reverted.receiverId,
-      amount: reverted.amount,
-      currency: reverted.currency,
-      referenceId: reverted.referenceId,
-      createdAt: reverted.created_at,
-      updatedAt: reverted.updated_at,
-    };
   }
 
   async findOne(transferId: string): Promise<TransferResult> {

@@ -49,8 +49,17 @@ export class TransfersRepository {
       .findOneAndUpdate(
         { transfer_id: transferId },
         { status },
-        { new: true, session },
+        { session },
       )
+      .exec();
+  }
+
+  async deleteByTransferId(
+    transferId: string,
+    session?: ClientSession,
+  ): Promise<void> {
+    await this.transferModel
+      .findOneAndDelete({ transfer_id: transferId }, { session })
       .exec();
   }
 }
