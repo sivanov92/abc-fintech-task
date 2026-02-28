@@ -2,6 +2,7 @@ import { Inject, Injectable, OnModuleInit } from '@nestjs/common';
 import { Connection } from 'mongoose';
 import { MONGOOSE_CONNECTION } from '../../mongodb/mongodb.constants';
 import { RabbitmqService } from '../../rabbitmq/rabbitmq.service';
+import { RedisService } from '../../redis/redis/redis.service';
 import { TransferDocument } from '../schemas/transfer.schema';
 import {
   FUNDS_TRANSFERRED_EXCHANGE,
@@ -10,7 +11,14 @@ import {
 } from '../events/funds-transferred.event';
 import { TransfersRepository } from './transfers.repository';
 import { UsersRepository } from '../users/users.repository';
-import { CreateTransferInput, TransferResult } from './transfers.types';
+import {
+  CreateTransferInput,
+  DRAFT_TTL_SECONDS,
+  FINISHED_TTL_SECONDS,
+  TransferHashStatus,
+  TransferResult,
+  transferIdempotencyKey,
+} from './transfers.types';
 import { AppError } from '../../shared/errors/app.error';
 import { CommonErrorCode } from '../../shared/errors/common-error-codes.enum';
 import { TransferError } from '../errors/transfer.errors';
@@ -23,6 +31,7 @@ export class TransfersService implements OnModuleInit {
     private readonly transfersRepository: TransfersRepository,
     private readonly usersRepository: UsersRepository,
     private readonly rabbitmqService: RabbitmqService,
+    private readonly redisService: RedisService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -30,11 +39,40 @@ export class TransfersService implements OnModuleInit {
   }
 
   /**
-   * Orchestrates a transfer end-to-end: commits the debit/credit and publishes
-   * a {@link FundsTransferredEvent}. If publishing fails the monetary transaction
-   * is reversed via {@link revertTransaction} before the error is rethrown.
+   * Orchestrates a transfer end-to-end with Redis-hash idempotency:
+   *
+   * - **FINISHED** hash: transfer already completed — throws {@link TransferError.alreadyExists}.
+   * - **DRAFT** hash: a previous attempt started but did not finish — any partial
+   *   MongoDB state is reverted before the current attempt proceeds.
+   * - **No hash**: first attempt — hash is created with {@link TransferHashStatus.DRAFT}
+   *   before touching MongoDB.
+   *
+   * On success the hash is promoted to {@link TransferHashStatus.FINISHED}.
+   * If event publishing fails the monetary transaction is reversed and the hash
+   * is deleted so the client may safely retry.
    */
   async initiateTransfer(input: CreateTransferInput): Promise<TransferResult> {
+    const idempotencyKey = transferIdempotencyKey(input.referenceId);
+    const hash = (await this.redisService.hGetAll(idempotencyKey)) as {
+      status: TransferHashStatus;
+      transferId?: string;
+    };
+
+    if (hash.status === TransferHashStatus.FINISHED) {
+      TransferError.alreadyExists(input.referenceId);
+    }
+
+    if (hash.status === TransferHashStatus.DRAFT) {
+      if (hash.transferId) {
+        await this.revertTransaction(hash.transferId);
+      }
+      await this.redisService.hDel(idempotencyKey);
+    }
+
+    await this.redisService.hSet(idempotencyKey, {
+      status: TransferHashStatus.DRAFT,
+    });
+
     const result = await this.create(input);
 
     try {
@@ -53,8 +91,13 @@ export class TransfersService implements OnModuleInit {
       );
     } catch (error) {
       await this.revertTransaction(result.transferId);
+      await this.redisService.hDel(idempotencyKey);
       throw error;
     }
+
+    await this.redisService.hSet(idempotencyKey, {
+      status: TransferHashStatus.FINISHED,
+    });
 
     return result;
   }

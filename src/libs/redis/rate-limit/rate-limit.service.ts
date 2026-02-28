@@ -4,9 +4,10 @@ import { TooManyRequestsError } from '../../shared/errors/too-many-requests.erro
 import { REDIS_CLIENT } from '../redis/redis.constants';
 import { RATE_LIMIT_CONFIG, RateLimitConfig } from './rate-limit.config';
 
-
 @Injectable()
 export class RateLimitService {
+  private readonly RATE_LIMIT_SET = 'rate_limit:sender_ids';
+
   constructor(
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
     @Inject(RATE_LIMIT_CONFIG) private readonly config: RateLimitConfig,
@@ -14,29 +15,22 @@ export class RateLimitService {
 
   async checkUserThroughput(senderId: string): Promise<void> {
     const { windowMs, maxRequests } = this.config;
-    const key = `rate_limit:transfer:${senderId}`;
+    const key = this.getRateLimiterKey(senderId);
     const now = Date.now();
-    const windowStart = now - windowMs;
 
-    // Atomically remove expired entries and count remaining in one pipeline
-    const results = await this.redis
-      .pipeline()
-      .zremrangebyscore(key, 0, windowStart)
-      .zcard(key)
-      .exec();
+    // TODO: Implement the actual window
+    const senderRequestCount = await this.redis.zadd(
+      this.RATE_LIMIT_SET,
+      'INCR',
+      key,
+    );
 
-    const count = (results?.[1]?.[1] as number) ?? 0;
-
-    if (count >= maxRequests) {
+    if (senderRequestCount >= maxRequests) {
       throw new TooManyRequestsError(senderId, maxRequests, windowMs);
     }
+  }
 
-    // Record the current request — score and member are both the timestamp;
-    // unique per ms which is sufficient at this throughput ceiling
-    await this.redis
-      .pipeline()
-      .zadd(key, now, String(now))
-      .expire(key, Math.ceil(windowMs / 1000) + 1)
-      .exec();
+  private getRateLimiterKey(senderId: string): string {
+    return `rate_limit:transfer:${senderId}`;
   }
 }

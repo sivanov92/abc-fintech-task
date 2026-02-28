@@ -16,6 +16,7 @@ const ERROR_STATUS_MAP: Record<string, HttpStatus> = {
   [CommonErrorCode.RATE_LIMIT_EXCEEDED]: HttpStatus.TOO_MANY_REQUESTS,
 
   [TransferErrorCode.TRANSFER_NOT_FOUND]: HttpStatus.NOT_FOUND,
+  [TransferErrorCode.TRANSFER_ALREADY_EXISTS]: HttpStatus.CONFLICT,
   [TransferErrorCode.DUPLICATE_REFERENCE_ID]: HttpStatus.CONFLICT,
   [TransferErrorCode.SENDER_RECEIVER_SAME]: HttpStatus.UNPROCESSABLE_ENTITY,
   [TransferErrorCode.TRANSFER_ALREADY_FAILED]: HttpStatus.CONFLICT,

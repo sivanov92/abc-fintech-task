@@ -27,6 +27,13 @@ export class TransferError extends AppError {
     );
   }
 
+  static alreadyExists(referenceId: string): never {
+    throw new TransferError(
+      TransferErrorCode.TRANSFER_ALREADY_EXISTS,
+      `Transfer with reference_id ${referenceId} already exists`,
+    );
+  }
+
   static alreadyFailed(transferId: string): never {
     throw new TransferError(
       TransferErrorCode.TRANSFER_ALREADY_FAILED,

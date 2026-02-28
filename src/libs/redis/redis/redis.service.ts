@@ -4,42 +4,24 @@ import { REDIS_CLIENT } from './redis.constants';
 
 @Injectable()
 export class RedisService {
+  private readonly DEFAULT_TTL = 60 * 60 * 24;
+
   constructor(@Inject(REDIS_CLIENT) private readonly redis: Redis) {}
 
-  async get(key: string): Promise<string | null> {
-    return this.redis.get(key);
+  async hSet(key: string, fields: Record<string, string>): Promise<void> {
+    await this.redis.hset(key, fields);
+    await this.expire(key, this.DEFAULT_TTL);
   }
 
-  async set(key: string, value: string, ttlSeconds?: number): Promise<void> {
-    if (ttlSeconds !== undefined) {
-      await this.redis.set(key, value, 'EX', ttlSeconds);
-    } else {
-      await this.redis.set(key, value);
-    }
+  async hGetAll(key: string): Promise<Record<string, string>> {
+    return (await this.redis.hgetall(key)) ?? {};
   }
 
-  async del(...keys: string[]): Promise<void> {
-    await this.redis.del(...keys);
+  async hDel(key: string): Promise<void> {
+    await this.redis.hdel(key);
   }
 
-  async incr(key: string): Promise<number> {
-    return this.redis.incr(key);
-  }
-
-  async expire(key: string, seconds: number): Promise<void> {
+  private async expire(key: string, seconds: number): Promise<void> {
     await this.redis.expire(key, seconds);
-  }
-
-  async ttl(key: string): Promise<number> {
-    return this.redis.ttl(key);
-  }
-
-  async setNx(
-    key: string,
-    value: string,
-    ttlSeconds: number,
-  ): Promise<boolean> {
-    const result = await this.redis.set(key, value, 'EX', ttlSeconds, 'NX');
-    return result === 'OK';
   }
 }

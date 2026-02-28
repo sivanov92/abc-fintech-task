@@ -7,6 +7,8 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  UseFilters,
+  UseGuards,
 } from '@nestjs/common';
 import { TransfersService } from '../../libs/transfers/transfers/transfers.service';
 import {
@@ -16,13 +18,17 @@ import {
 import { CreateTransferRequest } from './api/requests/create-transfer.request';
 import { CreateTransferResponse } from './api/responses/create-transfer.response';
 import { GetTransferResponse } from './api/responses/get-transfer.response';
+import { RateLimitGuard } from './guards/rate-limit.guard';
+import { CustomExceptionFilter } from './filters/exception.filter';
 
+@UseFilters(CustomExceptionFilter)
 @Controller('transfers')
 export class TransfersController {
   constructor(private readonly transfersService: TransfersService) {}
 
   @Post()
   @HttpCode(HttpStatus.ACCEPTED)
+  @UseGuards(RateLimitGuard)
   async create(
     @Body() body: CreateTransferRequest,
   ): Promise<CreateTransferResponse> {
